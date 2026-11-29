@@ -76,6 +76,8 @@ local Translations = {
 	["OFF"] = { pt = "DESLIGADO" },
 	["Head"] = { pt = "Cabeça" },
 	["Target"] = { pt = "Alvo" },
+	["Prediction"] = { pt = "Previsão" },
+	["Prediction Time"] = { pt = "Tempo de previsão" },
 	["FOV"] = { pt = "Campo de visão" },
 	["See FOV"] = { pt = "Mostrar FOV" },
 	["Player Outline"] = { pt = "Contorno do jogador" },
@@ -120,6 +122,8 @@ local Settings = {
 		AimKey = Enum.KeyCode.Q,
 
 		TargetPart = "Head",
+		PredictionEnabled = false,
+		PredictionTime = 0.12, -- seconds; tune for your weapon projectile speed
 
 		ClosestToYou = false,
 
@@ -360,33 +364,41 @@ end
 -- AIM
 --==================================================
 
-local function AimAt(player)
+local function GetPredictedPosition(targetPart)
+	if not targetPart then
+		return nil
+	end
 
+	local position = targetPart.Position
+	if Settings.Aimbot.PredictionEnabled then
+		-- AssemblyLinearVelocity estimates the target's current movement.
+		position += targetPart.AssemblyLinearVelocity * Settings.Aimbot.PredictionTime
+	end
+	return position
+end
+
+local function AimAt(player)
 	if not player then
 		return
 	end
 
 	local character = player.Character
-
 	if not character then
 		return
 	end
 
-	local targetPart =
-		GetTargetPart(character)
-
-	local camera =
-		workspace.CurrentCamera
-
+	local targetPart = GetTargetPart(character)
+	local camera = workspace.CurrentCamera
 	if not targetPart or not camera then
 		return
 	end
 
-	camera.CFrame =
-		CFrame.lookAt(
-			camera.CFrame.Position,
-			targetPart.Position
-		)
+	local aimPosition = GetPredictedPosition(targetPart)
+	if not aimPosition then
+		return
+	end
+
+	camera.CFrame = CFrame.lookAt(camera.CFrame.Position, aimPosition)
 end
 
 --==================================================
@@ -829,7 +841,7 @@ Main.Name =
 Main.Size =
 	UDim2.fromOffset(
 		480,
-		500
+		560
 	)
 
 Main.Position =
@@ -837,7 +849,7 @@ Main.Position =
 		0.5,
 		-240,
 		0.5,
-		-250
+		-280
 	)
 
 Main.BackgroundColor3 =
@@ -1873,6 +1885,7 @@ CreateToggle(
 		Settings.Aimbot.SilentAim = value
 		if not value then
 			LocalPlayer:SetAttribute("SilentAimTargetUserId", nil)
+				LocalPlayer:SetAttribute("SilentAimPredictedPosition", nil)
 		end
 	end,
 	222
@@ -1924,6 +1937,27 @@ CreateToggle(
 		FOVCircle.Visible = value
 	end,
 	351
+)
+
+CreateToggle(
+	AimPage,
+	"Prediction",
+	Settings.Aimbot.PredictionEnabled,
+	function(value)
+		Settings.Aimbot.PredictionEnabled = value
+	end,
+	394
+)
+
+CreateSelector(
+	AimPage,
+	"Prediction Time",
+	{0.05, 0.10, 0.15, 0.20, 0.25},
+	2,
+	function(value)
+		Settings.Aimbot.PredictionTime = tonumber(value) or 0.10
+	end,
+	437
 )
 
 --==================================================
@@ -2426,7 +2460,7 @@ Minimize.MouseButton1Click:Connect(function()
 		Main.Size =
 			UDim2.fromOffset(
 				480,
-				500
+				560
 			)
 
 	end
@@ -2717,10 +2751,17 @@ RunService.RenderStepped:Connect(
 			if target then
 
 				if Settings.Aimbot.SilentAim then
-					-- Your own weapon/shooting code can read this attribute.
+					-- Your own weapon code can read these attributes when firing.
+					local targetCharacter = target.Character
+					local targetPart = targetCharacter and GetTargetPart(targetCharacter)
 					LocalPlayer:SetAttribute("SilentAimTargetUserId", target.UserId)
+					LocalPlayer:SetAttribute(
+						"SilentAimPredictedPosition",
+						targetPart and GetPredictedPosition(targetPart) or nil
+					)
 				else
 					LocalPlayer:SetAttribute("SilentAimTargetUserId", nil)
+					LocalPlayer:SetAttribute("SilentAimPredictedPosition", nil)
 					AimAt(target)
 				end
 
@@ -2737,6 +2778,7 @@ RunService.RenderStepped:Connect(
 			else
 
 				LocalPlayer:SetAttribute("SilentAimTargetUserId", nil)
+				LocalPlayer:SetAttribute("SilentAimPredictedPosition", nil)
 				Status.Text =
 					T("NO TARGET")
 
@@ -2751,6 +2793,7 @@ RunService.RenderStepped:Connect(
 		elseif not Settings.Aimbot.Enabled then
 
 			LocalPlayer:SetAttribute("SilentAimTargetUserId", nil)
+			LocalPlayer:SetAttribute("SilentAimPredictedPosition", nil)
 			Status.Text =
 				T("READY")
 
